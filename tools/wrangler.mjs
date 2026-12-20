@@ -2,8 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const env = { ...process.env }
-// Eltania uses the generic token name for read-only reports.
-delete env.CLOUDFLARE_API_TOKEN
+// Prefer a dedicated deploy token when one is set; otherwise keep CLOUDFLARE_API_TOKEN for CI.
 delete env.CLOUDFLARE_REPORTS_TOKEN
 if (env.CLOUDFLARE_DEPLOY_TOKEN?.trim()) env.CLOUDFLARE_API_TOKEN = env.CLOUDFLARE_DEPLOY_TOKEN.trim()
 

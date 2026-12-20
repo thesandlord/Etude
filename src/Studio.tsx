@@ -154,8 +154,8 @@ export default function Studio({ browse, mode, initialPath, file, pieceId, onHom
         setPieces(all)
         // The piece asked for (any exercise, listed or not), or Grunewald when there is none (or it has left the library).
         const asked = pieceId ? all.find((p) => p.id === pieceId) ?? techniqueFor(pieceId) : undefined
-        const start = asked ?? data.pieces.find((p) => p.id === featuredId)
-        if (!start) throw new Error('Can’t find Grunewald in the score library.')
+        const start = asked ?? data.pieces.find((p) => p.id === featuredId) ?? data.pieces[0] ?? techniqueCatalogue()[0]
+        if (!start) throw new Error('The score library is empty.')
         if (!ownFile.current && (session.piece?.id !== start.id || session.loading)) void session.load(start)
       })
       .catch((e: Error) => { if (!abort.signal.aborted) setIndexError(e.message) })

@@ -1,0 +1,36 @@
+name: Deploy
+
+on:
+  push:
+    branches: [cursor/deploy-9b08]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Deploy Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.172.1"
+          command: deploy
+          secrets: |
+            TURNSTILE_SECRET_KEY
+            MEDIA_SESSION_SECRET
+          vars: |
+            TURNSTILE_SITE_KEY
+        env:
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          MEDIA_SESSION_SECRET: ${{ secrets.MEDIA_SESSION_SECRET }}

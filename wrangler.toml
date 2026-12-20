@@ -1,14 +1,13 @@
 name = "etude"
-account_id = "888c97b8b3a546b8410f2272291f63f3"
 main = "worker/index.mjs"
 compatibility_date = "2026-10-01"
 workers_dev = false
 preview_urls = false
 keep_vars = true
-routes = [{ pattern = "etude.eltania.com", custom_domain = true }]
+routes = [{ pattern = "piano.sandeepdinesh.com", custom_domain = true }]
 
 [vars]
-TURNSTILE_HOSTNAME = "etude.eltania.com"
+TURNSTILE_HOSTNAME = "piano.sandeepdinesh.com"
 
 [assets]
 directory = "./dist"
