@@ -1,0 +1,67 @@
+name: Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  deployments: write
+  pull-requests: write
+
+jobs:
+  preview:
+    if: >-
+      github.event.pull_request.user.login == 'thesandlord' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event.action != 'closed'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        if: github.event.action != 'closed'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: github.event.action != 'closed'
+      - run: npm test
+        if: github.event.action != 'closed'
+      - run: npm run build
+        if: github.event.action != 'closed'
+      - name: Deploy preview
+        if: github.event.action != 'closed'
+        id: preview
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.172.1"
+          command: preview --name pr-${{ github.event.pull_request.number }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          secrets: |
+            TURNSTILE_SECRET_KEY
+            MEDIA_SESSION_SECRET
+        env:
+          TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+          MEDIA_SESSION_SECRET: ${{ secrets.MEDIA_SESSION_SECRET }}
+      - name: Point Turnstile at the preview host
+        if: github.event.action != 'closed'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_URL: ${{ steps.preview.outputs.preview-url }}
+        run: |
+          host="${PREVIEW_URL#https://}"
+          host="${host%%/*}"
+          test -n "$host"
+          npx wrangler preview --name "pr-${{ github.event.pull_request.number }}" --var "PREVIEW:1" --var "TURNSTILE_SITE_KEY:1x00000000000000000000AA" --var "TURNSTILE_HOSTNAME:${host}"
+      - name: Delete preview
+        if: github.event.action == 'closed'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler preview delete --name "pr-${{ github.event.pull_request.number }}" --skip-confirmation

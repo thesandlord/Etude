@@ -2,7 +2,7 @@ name = "etude"
 main = "worker/index.mjs"
 compatibility_date = "2026-10-01"
 workers_dev = false
-preview_urls = false
+preview_urls = true
 keep_vars = true
 routes = [{ pattern = "piano.sandeepdinesh.com", custom_domain = true }]
 
@@ -27,3 +27,18 @@ enabled = true
 
 [observability.logs]
 invocation_logs = false
+
+# Previews do not inherit production settings. Scores stay in the same private bucket.
+[previews.vars]
+    PREVIEW = "1"
+    TURNSTILE_HOSTNAME = "preview.invalid"
+    TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
+
+[[previews.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "etude-media"
+
+[[previews.ratelimits]]
+name = "ACCESS_LIMITER"
+namespace_id = "1003"
+simple = { limit = 12, period = 60 }

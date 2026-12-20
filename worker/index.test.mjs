@@ -64,6 +64,23 @@ describe('Etude media gate', () => {
     expect(verify).not.toHaveBeenCalled()
   })
 
+  it('accepts the Turnstile test key on a preview host', async () => {
+    const preview = 'https://pr-3-etude.example.workers.dev'
+    const env = {
+      PREVIEW: '1',
+      TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+      TURNSTILE_HOSTNAME: 'pr-3-etude.example.workers.dev',
+      MEDIA_SESSION_SECRET: 'test-secret',
+      MEDIA: { head: vi.fn(), get: vi.fn() },
+    }
+    siteverify({ hostname: 'example.com', action: undefined, metadata: { result_with_testing_key: true } })
+    const access = await worker.fetch(new Request(preview + '/api/access', {
+      method: 'POST', headers: { Origin: preview }, body: 'turnstile-token',
+    }), env)
+    expect(access.status).toBe(200)
+  })
+
   it('rejects dummy verification on the production hostname', async () => {
     const { env, request } = fixture()
     env.TURNSTILE_HOSTNAME = 'localhost'
