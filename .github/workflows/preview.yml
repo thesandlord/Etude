@@ -1,0 +1,121 @@
+name: Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  deployments: write
+  pull-requests: write
+
+jobs:
+  preview:
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.user.login == 'thesandlord' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Enable Preview URLs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/etude/subdomain"
+          current=$(curl -fsS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$api")
+          enabled=$(printf '%s' "$current" | node -e '
+            let raw = ""
+            process.stdin.on("data", (chunk) => { raw += chunk })
+            process.stdin.on("end", () => {
+              const body = JSON.parse(raw)
+              if (!body.success) process.exit(1)
+              process.stdout.write(body.result.enabled ? "true" : "false")
+            })
+          ')
+          updated=$(curl -fsS -X POST \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -H "Cloudflare-Workers-Script-Api-Date: 2025-08-01" \
+            --data "{\"enabled\":${enabled},\"previews_enabled\":true}" \
+            "$api")
+          printf '%s' "$updated" | node -e '
+            let raw = ""
+            process.stdin.on("data", (chunk) => { raw += chunk })
+            process.stdin.on("end", () => {
+              const body = JSON.parse(raw)
+              if (!body.success || body.result.previews_enabled !== true) process.exit(1)
+            })
+          '
+      - name: Deploy preview
+        id: preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+          MEDIA_SESSION_SECRET: ${{ secrets.MEDIA_SESSION_SECRET }}
+          PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          secrets_file="${RUNNER_TEMP}/preview-secrets.json"
+          node -e '
+            const fs = require("fs")
+            fs.writeFileSync(process.argv[1], JSON.stringify({
+              TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+              MEDIA_SESSION_SECRET: process.env.MEDIA_SESSION_SECRET,
+            }))
+          ' "$secrets_file"
+          export WRANGLER_OUTPUT_FILE_PATH="${RUNNER_TEMP}/preview-output.ndjson"
+          npx wrangler preview --name "$PREVIEW_NAME" --secrets-file "$secrets_file"
+          url=$(node -e '
+            const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n")
+            const preview = lines.map((line) => JSON.parse(line)).reverse().find((entry) => entry.type === "preview")
+            const urls = [...(preview?.preview_urls || []), ...(preview?.deployment_urls || [])]
+            process.stdout.write(urls[0] || "")
+          ' "$WRANGLER_OUTPUT_FILE_PATH")
+          test -n "$url"
+          host="${url#https://}"
+          host="${host%%/*}"
+          npx wrangler preview --name "$PREVIEW_NAME" --secrets-file "$secrets_file" \
+            --var "PREVIEW:1" \
+            --var "TURNSTILE_SITE_KEY:1x00000000000000000000AA" \
+            --var "TURNSTILE_HOSTNAME:${host}"
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+          rm -f "$secrets_file"
+      - name: Comment preview URL
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --body "Preview ${PREVIEW_URL}"
+
+  cleanup:
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.user.login == 'thesandlord' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Delete preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler preview delete --name "pr-${{ github.event.pull_request.number }}" --skip-confirmation

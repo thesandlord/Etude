@@ -31,11 +31,14 @@ async function issueSession(token, env, hostname) {
   const check = await result.json()
   const expectedChallenge = check.hostname === env.TURNSTILE_HOSTNAME && check.action === ACTION
   // Siteverify's official dummy response has a synthetic hostname and no action.
+  const testingKey = env.TURNSTILE_SECRET_KEY === '1x0000000000000000000000000000000AA' &&
+    check.metadata?.result_with_testing_key === true
   const localTest = ['localhost', '127.0.0.1'].includes(hostname) &&
     env.TURNSTILE_HOSTNAME === 'localhost' &&
-    env.TURNSTILE_SECRET_KEY === '1x0000000000000000000000000000000AA' &&
-    check.metadata?.result_with_testing_key === true
-  if (!check.success || (!expectedChallenge && !localTest)) {
+    testingKey
+  // Preview hosts use Cloudflare's test keys. The production hostname still rejects them.
+  const previewTest = env.PREVIEW === '1' && hostname !== 'piano.sandeepdinesh.com' && testingKey
+  if (!check.success || (!expectedChallenge && !localTest && !previewTest)) {
     return json({ error: 'Verification failed or expired. Try again.' }, 403)
   }
   const claim = (Math.floor(Date.now() / 1000) + SESSION_SECONDS) + '.' + crypto.randomUUID()
