@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
 
@@ -14,17 +14,17 @@ const bucket = config.match(/^bucket_name = "([^"]+)"$/m)?.[1]
 if (!bucket) throw new Error('No media bucket is configured in wrangler.toml.')
 
 const index = JSON.parse(readFileSync(join(root, 'library/index.json'), 'utf8'))
-if (!index.pieces.some((piece) => piece.id === 'eltania/grunewald')) {
-  throw new Error('Import Grunewald before publishing the score library.')
-}
-const files = [
+const required = [
   ...new Set(index.pieces.map(({ file }) => 'library/' + file)),
+  'soundfonts/GeneralUserGS.sf3',
+]
+// Eltania recordings, Grunewald, and the concert grand are published when those files are present.
+const optional = [
   'recordings/grunewald.mp3',
   'recordings/eltania-theme.mp3',
-  'soundfonts/GeneralUserGS.sf3',
-  // Built by tools/build-grand-sf3.mjs.
   'soundfonts/SalamanderGrand.sf3',
 ]
+const files = [...required, ...optional.filter((name) => existsSync(join(root, name)))]
 const types = {
   '.musicxml': 'application/vnd.recordare.musicxml+xml',
   '.mxl': 'application/vnd.recordare.musicxml',
